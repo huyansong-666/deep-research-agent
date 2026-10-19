@@ -1,0 +1,17 @@
+# 复制为 config/application-local.yml 并填入自己的密钥
+#   cp config/application-local.yml.example config/application-local.yml
+spring:
+  ai:
+    dashscope:
+      api-key: ${DASHSCOPE_API_KEY:在这里填你的 DashScope API Key}
+      base-url: https://dashscope.aliyuncs.com/compatible-mode/v1
+      chat:
+        options:
+          model: qwen-max
+    mcp:
+      client:
+        stdio:
+          servers:
+            tavily:
+              env:
+                TAVILY_API_KEY: ${TAVILY_API_KEY:在这里填你的 Tavily API Key}

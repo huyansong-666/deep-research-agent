@@ -1,0 +1,96 @@
+server:
+  port: 8080
+  shutdown: graceful
+
+spring:
+  application:
+    name: deep-research-agent
+  lifecycle:
+    timeout-per-shutdown-phase: 20s
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+  ai:
+    dashscope:
+      # 密钥一律走环境变量，不要提交进仓库；本地开发把密钥写在 config/application-local.yml（已 gitignore）
+      api-key: ${DASHSCOPE_API_KEY:}
+      # 原配置的 https://ws-xxxx.cn-beijing.maas.aliyunc.com 域名已无法解析（ENOTFOUND）。
+      # 注意：spring-ai-alibaba 的 DashScopeApi 走的是【原生 DashScope 协议】，
+      # 会自己在 base-url 后面拼 /api/v1/services/aigc/...，
+      # 所以这里必须是根域名，不能写 OpenAI 兼容模式的 /compatible-mode/v1（那样会 404）。
+      base-url: ${DASHSCOPE_BASE_URL:https://dashscope.aliyuncs.com}
+      chat:
+        options:
+          model: ${DASHSCOPE_MODEL:qwen-max}
+      # 注意：这里【不能】写 spring.ai.dashscope.read-timeout —— DashScopeApi.Builder 根本没有
+      # readTimeout 方法（javap 可验证），写了也是静默无效。超时统一由
+      # com.example.research.config.HttpTimeoutConfig 通过 RestClientCustomizer 接管底层 OkHttp。
+    mcp:
+      client:
+        enabled: true
+        # npx 首次拉取 tavily-mcp 包可能要几十秒，默认 20s 初始化超时会导致
+        # "Client failed to initialize by explicit API call" 直接启动失败，这里放宽到 90s
+        request-timeout: 90s
+        stdio:
+          # 注意：属性名是 connections 而不是 servers。
+          # McpStdioClientProperties 的 @ConfigurationProperties 前缀是 spring.ai.mcp.client.stdio，
+          # 里面只有 connections 字段；写成 servers 会被 Spring Boot 静默忽略，
+          # 结果是 ToolCallbackProvider 为空 → Searcher 完全没有检索工具（启动日志会打 warn）。
+          connections:
+            tavily:
+              # 用全局安装好的 tavily-mcp（先执行 npm i -g tavily-mcp），启动 <1s、不走网络。
+              # 原先写 command: npx 时，首次要联网下载 tavily-mcp 包（实测 >20s），
+              # 超过 mcp-core 的 20s 初始化上限 → "Client failed to initialize by explicit API call" 启动失败。
+              # 另外 %APPDATA%\npm 默认不在 PATH 里，所以这里必须写全路径（cmd.exe 会展开 %APPDATA%）。
+              command: cmd.exe
+              args: ["/c", "%APPDATA%\\npm\\tavily-mcp.cmd"]
+              env:
+                TAVILY_API_KEY: ${TAVILY_API_KEY:}
+
+research:
+  graph:
+    max-iterations: 3
+    checkpointer: memory
+  searcher:
+    max-parallel: 4
+  guard:
+    window-size: 8
+    duplicate-threshold: 2
+    max-redirects: 3
+  budget:
+    request-token-limit: 20000
+    session-token-limit: 80000
+  retrieval:
+    top-k: 5
+    qdrant:
+      enabled: true    # Qdrant 已在 C:\tools\qdrant 原生跑起来（:6333）；关掉会自动降级为 Lucene 单路召回
+      url: ${QDRANT_URL:http://localhost:6333}
+      collection: evidence
+  idempotency:
+    ttl-hours: 1
+  cost:
+    per-task-budget-yuan: 0.5
+    cost-prompt-tokens: 0.0003
+    cost-completion-tokens: 0.0006
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,metrics,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
+
+bench:
+  total: 200
+  concurrency: 20
+  mock-latency-ms: 50
+  exit: true
+
+logging:
+  level:
+    com.example.research: DEBUG
+    org.springframework.ai: INFO
