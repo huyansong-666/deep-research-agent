@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Deep Research Agent · 深度研究控制台</title>
+<style>
+  :root{
+    --bg:#0f1117; --panel:#171a23; --panel2:#1e2230; --line:#2a3040;
+    --fg:#e6e9f0; --dim:#8b93a7; --accent:#5b8cff; --accent2:#7c5cff;
+    --ok:#3fb950; --warn:#d29922; --err:#f85149;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--fg);
+       font:14px/1.65 -apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",sans-serif;}
+  header{padding:18px 24px;border-bottom:1px solid var(--line);
+         display:flex;align-items:center;gap:12px;background:var(--panel);}
+  header h1{margin:0;font-size:16px;font-weight:600;letter-spacing:.3px}
+  header .sub{color:var(--dim);font-size:12px}
+  .badge{margin-left:auto;font-size:12px;color:var(--dim)}
+  .badge b{color:var(--ok)}
+  main{max-width:920px;margin:0 auto;padding:24px}
+  .row{display:flex;gap:10px}
+  input[type=text]{flex:1;background:var(--panel2);border:1px solid var(--line);color:var(--fg);
+        padding:13px 15px;border-radius:10px;font-size:14px;outline:none}
+  input[type=text]:focus{border-color:var(--accent)}
+  button{background:linear-gradient(135deg,var(--accent),var(--accent2));border:0;color:#fff;
+        padding:13px 22px;border-radius:10px;font-size:14px;font-weight:600;cursor:pointer;
+        white-space:nowrap;transition:.15s}
+  button:hover:not(:disabled){filter:brightness(1.12)}
+  button:disabled{opacity:.5;cursor:not-allowed}
+  .examples{margin:12px 0 22px;display:flex;flex-wrap:wrap;gap:8px}
+  .chip{background:var(--panel2);border:1px solid var(--line);color:var(--dim);
+        padding:5px 11px;border-radius:20px;font-size:12px;cursor:pointer}
+  .chip:hover{color:var(--fg);border-color:var(--accent)}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;
+        padding:18px 20px;margin-bottom:16px}
+  .card.err{border-color:#5c2b2b;background:#1d1416}
+  .meta{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px}
+  .tag{font-size:11.5px;color:var(--dim);background:var(--panel2);border:1px solid var(--line);
+       padding:3px 9px;border-radius:6px;font-family:ui-monospace,Consolas,monospace}
+  .tag.warn{color:var(--warn);border-color:#3d3316}
+  h2{font-size:15px;margin:0 0 10px;font-weight:600}
+  h3{font-size:13.5px;margin:18px 0 6px;color:var(--accent);font-weight:600}
+  .summary{color:#cfd6e6;border-left:3px solid var(--accent);padding-left:12px;margin:0 0 6px}
+  .content{white-space:pre-wrap;color:#c3cadb}
+  ol.cites{margin:8px 0 0;padding-left:20px;color:var(--dim);font-size:12.5px}
+  ol.cites a{color:var(--accent);text-decoration:none;word-break:break-all}
+  ol.cites a:hover{text-decoration:underline}
+  .spin{display:inline-block;width:13px;height:13px;border:2px solid #ffffff44;
+        border-top-color:#fff;border-radius:50%;animation:r .7s linear infinite;vertical-align:-2px;margin-right:7px}
+  @keyframes r{to{transform:rotate(360deg)}}
+  .empty{color:var(--dim);text-align:center;padding:44px 0;font-size:13px}
+  .hint{color:var(--dim);font-size:12px;margin-top:10px}
+</style>
+</head>
+<body>
+<header>
+  <h1>Deep Research Agent</h1>
+  <span class="sub">Plan → Search → Critic → Refine → Write</span>
+  <span class="badge" id="health">检查中…</span>
+</header>
+
+<main>
+  <div class="row">
+    <input id="q" type="text" placeholder="输入一个研究问题，例如：Java 21 虚拟线程的落地实践与踩坑"
+           onkeydown="if(event.key==='Enter')go()">
+    <button id="btn" onclick="go()">开始研究</button>
+  </div>
+
+  <div class="examples">
+    <span class="chip" onclick="fill('Java 21 虚拟线程的落地实践与踩坑')">Java 21 虚拟线程</span>
+    <span class="chip" onclick="fill('Qdrant 和 Milvus 在中小规模场景下的选型对比')">向量库选型</span>
+    <span class="chip" onclick="fill('Spring AI Alibaba 的 Graph 编排适合哪些场景')">Spring AI Alibaba</span>
+  </div>
+
+  <div id="out"><div class="empty">还没有研究记录。输入问题后回车即可。</div></div>
+
+  <div class="hint">
+    接口：<code>POST /api/research/run</code> · 相同问题重复提交会走幂等回放（响应头 <code>X-Idempotent-Replay</code>），
+    执行中会返回 409。
+  </div>
+</main>
+
+<script>
+const out = document.getElementById('out');
+const btn = document.getElementById('btn');
+const healthEl = document.getElementById('health');
+
+fetch('/actuator/health').then(r => r.json())
+  .then(j => healthEl.innerHTML = '服务状态 <b>' + j.status + '</b>')
+  .catch(() => healthEl.textContent = '服务不可达');
+
+function fill(t){ document.getElementById('q').value = t; document.getElementById('q').focus(); }
+
+function el(html){ const d = document.createElement('div'); d.innerHTML = html; return d.firstElementChild; }
+function esc(s){ return String(s==null?'':s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+
+async function go(){
+  const q = document.getElementById('q').value.trim();
+  if(!q) return;
+  btn.disabled = true;
+  btn.innerHTML = '<span class="spin"></span>研究中…';
+  out.innerHTML = '<div class="empty"><span class="spin"></span>正在拆解问题、检索证据、评审、成文…<br>'
+                + '<span style="font-size:12px">真实模型下单次可能要几十秒</span></div>';
+  const t0 = Date.now();
+  try{
+    const r = await fetch('/api/research/run', {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({question:q})
+    });
+    const secs = ((Date.now()-t0)/1000).toFixed(1);
+    const replay = r.headers.get('X-Idempotent-Replay');
+
+    if(r.status === 409){
+      out.innerHTML = '';
+      out.appendChild(el(`<div class="card err"><h2>409 · 相同问题正在研究中</h2>
+        <p class="content">同一问题的上一次请求还在执行，请等它结束后再试（完成后重复提交会直接回放结果）。</p>
+        <div class="meta"><span class="tag">${secs}s</span></div></div>`));
+      return;
+    }
+    const txt = await r.text();
+    let data; try{ data = JSON.parse(txt); }catch{ data = null; }
+
+    if(!r.ok || !data){
+      out.innerHTML = '';
+      out.appendChild(el(`<div class="card err"><h2>请求失败 · HTTP ${r.status}</h2>
+        <div class="content">${esc(txt.slice(0,900))}</div>
+        <div class="meta"><span class="tag">${secs}s</span></div></div>`));
+      return;
+    }
+    render(data, secs, replay);
+  }catch(e){
+    out.innerHTML = '';
+    out.appendChild(el(`<div class="card err"><h2>网络错误</h2>
+      <div class="content">${esc(e.message)}</div></div>`));
+  }finally{
+    btn.disabled = false; btn.textContent = '开始研究';
+  }
+}
+
+function render(d, secs, replay){
+  const rep = d.report || {};
+  const tags = [];
+  tags.push(`<span class="tag">耗时 ${secs}s</span>`);
+  if(replay) tags.push(`<span class="tag warn">幂等回放</span>`);
+  if(d.threadId) tags.push(`<span class="tag">thread ${esc(d.threadId).slice(0,8)}</span>`);
+  tags.push(`<span class="tag">iteration ${d.iteration ?? 0}</span>`);
+  tags.push(`<span class="tag">tokens ${d.tokensUsed ?? 0}</span>`);
+  if(d.degraded) tags.push(`<span class="tag warn">Token 熔断降级</span>`);
+
+  let html = `<div class="card"><div class="meta">${tags.join('')}</div>`;
+  html += `<h2>${esc(rep.question || document.getElementById('q').value)}</h2>`;
+  if(rep.summary) html += `<p class="summary">${esc(rep.summary)}</p>`;
+
+  (rep.sections || []).forEach(s => {
+    html += `<h3>${esc(s.title || s.subQuestionId || '章节')}</h3>`;
+    html += `<div class="content">${esc(s.content)}</div>`;
+  });
+
+  const cites = rep.citations || [];
+  if(cites.length){
+    html += `<h3>引用来源（${cites.length}）</h3><ol class="cites">`;
+    cites.forEach(c => {
+      const u = c.url || '';
+      html += `<li>[${c.refNumber ?? ''}] ${u ? `<a href="${esc(u)}" target="_blank" rel="noreferrer">${esc(c.title || u)}</a>` : esc(c.title||'')}</li>`;
+    });
+    html += `</ol>`;
+  } else {
+    html += `<p class="hint">本次没有返回引用来源。</p>`;
+  }
+  html += `</div>`;
+  out.innerHTML = '';
+  out.appendChild(el(html));
+}
+</script>
+</body>
+</html>
