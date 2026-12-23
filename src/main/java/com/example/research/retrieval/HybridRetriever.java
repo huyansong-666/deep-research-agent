@@ -78,7 +78,7 @@ public class HybridRetriever {
         for (FusedHitBuilder b : byUrl.values()) {
             fused.add(b.build());
         }
-        fused.sort((a, b2) -> Double.compare(b2.rrfScore(), a.rrfScore()));
+        fused.sort(java.util.Comparator.comparingDouble(FusedHit::rrfScore).reversed().thenComparing(FusedHit::url, java.util.Comparator.nullsLast(String::compareTo)));
         return fused;
     }
 
@@ -116,3 +116,4 @@ public class HybridRetriever {
     public record FusedHit(String url, String title, String subQuestionId,
                            double rrfScore, List<String> sources) {}
 }
+

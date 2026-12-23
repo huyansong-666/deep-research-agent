@@ -41,6 +41,10 @@ public class PlannerAgent {
         String question = (String) state.get("question");
         String prompt = "请针对以下研究问题进行规划：\n\n" + question;
 
+        if (!tokenBudgetGuard.allowPrompt(sessionId(state), prompt)) {
+            return Map.of("plan", new ResearchPlan((String) state.get("question"), List.of()),
+                    "iteration", state.getOrDefault("iteration", 0), "tokenBudgetExhausted", true);
+        }
         String json = chatClient.prompt()
                 .user(prompt)
                 .call()
@@ -75,6 +79,10 @@ public class PlannerAgent {
                 planToJson(plan),
                 criticFeedback);
 
+        if (!tokenBudgetGuard.allowPrompt(sessionId(state), prompt)) {
+            return Map.of("plan", new ResearchPlan((String) state.get("question"), List.of()),
+                    "iteration", state.getOrDefault("iteration", 0), "tokenBudgetExhausted", true);
+        }
         String json = chatClient.prompt()
                 .user(prompt)
                 .call()

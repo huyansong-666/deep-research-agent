@@ -58,6 +58,7 @@ public class ResearchGraphBuilder {
     public CompiledGraph build() throws Exception {
         KeyStrategyFactory keyStrategyFactory = () -> {
             Map<String, KeyStrategy> map = new HashMap<>();
+            map.put("sessionId", KeyStrategy.REPLACE);
             map.put("question", KeyStrategy.REPLACE);
             map.put("plan", KeyStrategy.REPLACE);
             map.put("evidence", KeyStrategy.APPEND);

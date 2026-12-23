@@ -5,6 +5,22 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class TokenBudgetGuardTest {
+    @Test void requestOverrunStopsOnlyItsSession() {
+        var g = new TokenBudgetGuard(10, 100);
+        assertTrue(g.recordUsage("a", "x".repeat(20), "yy"));
+        assertFalse(g.allowPrompt("a", "ok"));
+        assertTrue(g.allowPrompt("b", "ok"));
+        g.clearSession("a");
+        assertTrue(g.allowPrompt("a", "ok"));
+    }
+
+    @Test void promptPreflightChecksBothLimits() {
+        var g = new TokenBudgetGuard(10, 15);
+        assertFalse(g.allowPrompt("a", "x".repeat(22)));
+        assertFalse(g.recordUsage("b", "x".repeat(20), ""));
+        assertTrue(g.allowPrompt("b", "x".repeat(10)));
+        assertFalse(g.allowPrompt("b", "x".repeat(12)));
+    }
 
     @Test
     void 字符估算token约两字符一个() {

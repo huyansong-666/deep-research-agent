@@ -1,0 +1,5 @@
+# artificial ranking fixtures only
+q1	a b	a x y z u b	b y a
+q2	p	x y z u v p	p x y
+q3	c d	c d e f g	h i j c d
+q4	m	x y z	w l m

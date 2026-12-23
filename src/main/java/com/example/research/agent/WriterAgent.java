@@ -94,11 +94,22 @@ public class WriterAgent {
                 resourceUtil.toJson(evidence),
                 degradedNote + recalledNote);
 
+        if (degraded || !tokenBudgetGuard.allowPrompt(sessionId, prompt)) {
+            List<ResearchReport.Citation> refs = new ArrayList<>();
+            if (evidence != null) for (var item : evidence) {
+                if (item.getUrl() != null && !item.getUrl().isBlank())
+                    refs.add(new ResearchReport.Citation(item.getUrl(), item.getTitle(), refs.size() + 1));
+            }
+            var partial = new ResearchReport(plan.getOriginalQuestion(),
+                    "已触发 Token 预算限制，停止模型调用。以下为已收集的来源，尚未完成综合分析。",
+                    List.of(), refs, tokenBudgetGuard.getSessionCostYuan(sessionId), tokenBudgetGuard.getSessionUsage(sessionId));
+            return Map.of("report", partial, "tokenBudgetExhausted", true, "tokensUsed", tokenBudgetGuard.getSessionUsage(sessionId));
+        }
         String response = chatClient.prompt()
                 .user(prompt)
                 .call()
                 .content();
-        tokenBudgetGuard.recordUsage(sessionId, prompt, response);
+        boolean over = tokenBudgetGuard.recordUsage(sessionId, prompt, response);
         // 用量与成本以 guard 的会话统计为准（覆盖 plan/search/critic/write 全链路）
         long tokensUsed = tokenBudgetGuard.getSessionUsage(sessionId);
         double costYuan = tokenBudgetGuard.getSessionCostYuan(sessionId);
@@ -138,7 +149,7 @@ public class WriterAgent {
                     costYuan,
                     tokensUsed
             );
-            return Map.of("report", report, "iteration", iteration);
+            return Map.of("report", report, "iteration", iteration, "tokenBudgetExhausted", over, "tokensUsed", tokensUsed);
         } catch (Exception e) {
             // 解析失败返回占位报告
             ResearchReport fallback = new ResearchReport(
@@ -149,7 +160,7 @@ public class WriterAgent {
                     costYuan,
                     tokensUsed
             );
-            return Map.of("report", fallback);
+            return Map.of("report", fallback, "tokenBudgetExhausted", over, "tokensUsed", tokensUsed);
         }
     }
 
@@ -177,3 +188,4 @@ public class WriterAgent {
         return "{}";
     }
 }
+

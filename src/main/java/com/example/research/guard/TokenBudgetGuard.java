@@ -41,6 +41,24 @@ public class TokenBudgetGuard {
     private final double perTaskBudgetYuan;
     private final com.example.research.metrics.ResearchMetrics metrics;
 
+    private final java.util.Set<String> tripped = ConcurrentHashMap.newKeySet();
+
+    private boolean trip(String id) {
+        if (tripped.add(id) && metrics != null) metrics.recordCircuit();
+        return true;
+    }
+
+    // Estimates exclude hidden tool messages. In-flight calls may finish after a trip.
+    public boolean allowPrompt(String id, String prompt) {
+        if (isExhausted(id)) return false;
+        long input = estimateTokens(prompt);
+        if (input > requestTokenLimit || getSessionUsage(id) + input > sessionTokenLimit) {
+            trip(id);
+            return false;
+        }
+        return true;
+    }
+
     private final Map<String, AtomicLong> sessionUsage = new ConcurrentHashMap<>();
     private final Map<String, AtomicLong> sessionPromptTokens = new ConcurrentHashMap<>();
     private final Map<String, AtomicLong> sessionCompletionTokens = new ConcurrentHashMap<>();
@@ -92,19 +110,16 @@ public class TokenBudgetGuard {
         if (metrics != null) {
             metrics.recordTokens(tokens);
         }
-        if (total > sessionTokenLimit) {
-            log.warn("[{}] 会话累计 {} tokens 超过会话级上限 {}，触发熔断", sessionId, total, sessionTokenLimit);
-            if (metrics != null) {
-                metrics.recordCircuit();
-            }
-            return true;
+        if (total > sessionTokenLimit || tokens > requestTokenLimit) {
+            log.warn("[{}] 触发预算限制，累计 {} tokens，会话上限 {}", sessionId, total, sessionTokenLimit);
+            return trip(sessionId);
         }
         return false;
     }
 
     public boolean isExhausted(String sessionId) {
         AtomicLong used = sessionUsage.get(sessionId);
-        return used != null && used.get() > sessionTokenLimit;
+        return tripped.contains(sessionId) || used != null && used.get() > sessionTokenLimit;
     }
 
     public long getSessionUsage(String sessionId) {
@@ -126,6 +141,7 @@ public class TokenBudgetGuard {
 
     /** 会话结束清理，防内存泄漏 */
     public void clearSession(String sessionId) {
+        tripped.remove(sessionId);
         sessionUsage.remove(sessionId);
         sessionPromptTokens.remove(sessionId);
         sessionCompletionTokens.remove(sessionId);
@@ -138,3 +154,4 @@ public class TokenBudgetGuard {
         return (text.length() + CHARS_PER_TOKEN - 1) / CHARS_PER_TOKEN;
     }
 }
+

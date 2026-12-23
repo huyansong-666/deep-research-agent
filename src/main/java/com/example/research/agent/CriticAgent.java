@@ -61,11 +61,14 @@ public class CriticAgent {
                 summarizeEvidence(evidence),
                 iteration);
 
+        if (!tokenBudgetGuard.allowPrompt(sessionId(state), prompt))
+            return Map.of("tokenBudgetExhausted", true, "criticVerdict", "fail");
         String response = chatClient.prompt()
                 .user(prompt)
                 .call()
                 .content();
-        tokenBudgetGuard.recordUsage(sessionId(state), prompt, response);
+        if (tokenBudgetGuard.recordUsage(sessionId(state), prompt, response))
+            return Map.of("tokenBudgetExhausted", true, "criticVerdict", "fail");
 
         try {
             String json = extractJson(response);
